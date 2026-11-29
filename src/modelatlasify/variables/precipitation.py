@@ -95,7 +95,7 @@ PRECIPITATION_INTERVAL = register(
 #: cold cloud tops), of which only up to OLR_CLEAR is drawn; above it is drawn
 #: transparent so the map background shows through clear sky.
 OLR_FULL_RANGE = (80.0, 300.0)
-OLR_CLEAR = 240.0
+OLR_CLEAR = 190.0
 
 
 def get_colormap_olr():

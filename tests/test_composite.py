@@ -4,6 +4,7 @@ from conftest import T0, run_out
 from wrf_fixture import hourly, write_wrfout
 from modelatlasify.cli import main
 from modelatlasify.core.validation import validate_catalog
+from modelatlasify.variables.precipitation import OLR_CLEAR
 
 
 def test_composite_maps_with_nest(tmp_path):
@@ -196,8 +197,8 @@ def test_olr_precipitation_maps(tmp_path, capsys):
         "olr.tif", "olr_precipitation.png",
         "precipitation_interval.tif", "precipitation_interval.png",
         "u10.tif", "v10.tif"}  # for the vectors on the precipitation_interval maps
-    with rasterio.open(item / "olr.tif") as src:  # the full range: no 240 W m-2 cutoff
-        assert src.read(1).max() > 240.0
+    with rasterio.open(item / "olr.tif") as src:  # the full range: no map cutoff
+        assert src.read(1).max() > OLR_CLEAR
     assets = json.loads((item / f"{item.name}.json").read_text())["assets"]
     assert assets["olr"]["roles"] == ["data"]
     assert "visual" in assets["olr_precipitation_map"]["roles"]
@@ -521,3 +522,50 @@ def test_colour_bar_labels_are_thinned_to_fit():
         ticks = list(fig.axes[-1].get_xticks())
         assert ticks == list(var.levels[::step]) and len(ticks) <= max_ticks
         plt.close(fig)
+
+
+def test_basemap_across_antimeridian_is_placed_piece_by_piece(monkeypatch):
+    """A map across 180 degrees is two pieces in Web Mercator. Each is fetched
+    on its own and lands on its own side of the map (merged as one, the
+    imagery was squeezed together and misplaced)."""
+    import cartopy.crs as ccrs
+    import matplotlib.pyplot as plt
+    import numpy as np
+    from cartopy.io.img_tiles import GoogleTiles
+
+    import modelatlasify.plotting.maps as maps
+
+    fetched = []
+
+    class FakeTiles(GoogleTiles):
+        def __init__(self, url, cache_dir):
+            super().__init__()
+
+        def image_for_domain(self, part, z):
+            fetched.append((part.bounds, z))
+            x0, y0, x1, y1 = part.bounds
+            img = np.zeros((4, 4, 3), dtype=np.uint8)
+            img[...] = (255, 0, 0) if x0 > 0 else (0, 0, 255)  # east of 180 E: red
+            return img, [x0, x1, y0, y1], "lower"
+
+    monkeypatch.setattr(maps, "_tile_class", lambda: FakeTiles)
+    monkeypatch.setattr(maps, "_basemap_images", {})
+    proj = ccrs.LambertConformal(central_longitude=180.0, standard_parallels=(40, 50))
+    view = maps.MapView(proj, (-1.5e6, 1.5e6, -1e6, 1e6), 3e6)
+    fig = plt.figure(figsize=(4, 3))
+    ax = fig.add_axes([0, 0, 1, 1], projection=proj)
+    shown = []
+    monkeypatch.setattr(ax, "imshow", lambda rgb, **k: shown.append(rgb))
+    try:
+        assert maps._add_basemap(fig, ax, view, "esri_world_imagery", dpi=100)
+    finally:
+        plt.close(fig)
+
+    assert len(fetched) == 2
+    for (x0, _, x1, _), z in fetched:
+        assert x1 - x0 < 5e6  # each piece is narrow, not the whole world
+        assert z >= 3  # zoom from the map's real width, not the world's
+    rgb = shown[0]
+    mid = rgb[rgb.shape[0] // 2]
+    assert tuple(mid[5, :3]) == (255, 0, 0)  # west half of the map: 170s E
+    assert tuple(mid[-5, :3]) == (0, 0, 255)  # east half: 170s W

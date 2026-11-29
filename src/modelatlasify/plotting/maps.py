@@ -275,8 +275,10 @@ def _draw_map(
     elif overlay is not None:
         over_img = _draw_layers(ax, view, overlay[1], overlay[0], zorder0=1.5)
     basemap = _basemap_override if variable.basemap and _basemap_override else variable.basemap
-    if not (basemap and basemap != NO_BASEMAP and _add_basemap(fig, ax, view, basemap, dpi)):
-        _add_geography(ax, extent_m=view.extent_m)  # the basemap has its own coasts/borders
+    if basemap and basemap != NO_BASEMAP and _add_basemap(fig, ax, view, basemap, dpi):
+        _add_coastline_overlay(ax, extent_m=view.extent_m)  # coasts show through clouds
+    else:
+        _add_geography(ax, extent_m=view.extent_m)
     for grids, style in ((outlines, "-"), (dashed_outlines, (0, (6, 4)))):
         for grid in grids:
             bx, by = _outline_in_view(view, grid)
@@ -943,6 +945,18 @@ def _add_geography(ax, extent_m: float) -> None:
         ax.add_feature(feature, **style)
 
 
+#: Coastline drawn over the fields on maps with a basemap, so the coast shows
+#: through clouds: light green reads on both grey/white cloud and imagery.
+BASEMAP_COASTLINE = dict(facecolor="none", edgecolor="#9cff9c", linewidth=0.7, zorder=2.5)
+
+
+def _add_coastline_overlay(ax, extent_m: float) -> None:
+    """Natural Earth coastline above the plotted fields (maps with a basemap)."""
+    coast = _geography_features(extent_m)[1:2]  # the coastline only
+    if _load_geography(coast):
+        ax.add_feature(coast[0][0], **BASEMAP_COASTLINE)
+
+
 # ---------------------------------------------------------------------------
 # Web-map tile backgrounds (VariableDefinition.basemap)
 # ---------------------------------------------------------------------------
@@ -951,7 +965,8 @@ def _add_geography(ax, extent_m: float) -> None:
 #: variable's own basemap; None = each variable's own.
 _basemap_override: str | None = None
 _TILE_TIMEOUT_S = 20
-#: Fetched backgrounds, per process: (name, view, zoom) -> (image, extent, origin).
+#: Fetched backgrounds, per process: (name, view, zoom) -> [(image, extent, origin)],
+#: one per piece of the map in Web Mercator.
 _basemap_images: dict[tuple, tuple] = {}
 _basemap_warning_shown = False
 
@@ -1028,20 +1043,26 @@ def _add_basemap(fig, ax, view: MapView, name: str, dpi: int) -> bool:
     domain = tiles.crs.project_geometry(sgeom.box(x0, y0, x1, y1), view.projection)
     if domain.is_empty:
         return False
-    bx0, _, bx1, _ = domain.bounds
+    # A map across the antimeridian is two pieces in Web Mercator (one at each
+    # edge of the world). Each is fetched and placed on its own: merged as one,
+    # cartopy would close the gap between them and misplace the imagery.
+    parts = list(getattr(domain, "geoms", [domain]))
     pixels_across = ax.get_position().width * fig.get_figwidth() * dpi
-    z = _basemap_zoom(bx1 - bx0, pixels_across)
+    z = _basemap_zoom(sum(p.bounds[2] - p.bounds[0] for p in parts), pixels_across)
     key = (name, view.extent, view.projection.proj4_init, z)
     if key not in _basemap_images:
         try:
-            _basemap_images[key] = tiles.image_for_domain(domain, z)
+            _basemap_images[key] = [tiles.image_for_domain(p, z) for p in parts]
         except Exception as exc:  # noqa: BLE001 - offline / blocked: plain background
             if not _basemap_warning_shown:
                 log.warning("Could not fetch %s basemap tiles (%s); using the plain "
                             "background.", name, exc)
                 _basemap_warning_shown = True
             return False
-    rgb = _warp_to_view(*_basemap_images[key], tiles.crs, view, pixels_across)
+    rgb = None
+    for image in _basemap_images[key]:
+        piece = _warp_to_view(*image, tiles.crs, view, pixels_across)
+        rgb = piece if rgb is None else np.where(piece[..., 3:] > 0, piece, rgb)
     ax.imshow(rgb, extent=view.extent, origin="lower", transform=view.projection, zorder=0,
               interpolation="nearest")
     ax.text(0.995, 0.005, attribution, transform=ax.transAxes, ha="right", va="bottom",

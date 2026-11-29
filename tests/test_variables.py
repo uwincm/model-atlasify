@@ -507,3 +507,12 @@ def test_t2m_levels_and_colours():
     assert np.allclose(rgba(0.1), np.array((0, 0, 128)) / 255)  # -1 to 0.5 C: navy
     assert np.allclose(rgba(5.5), np.array((255, 255, 255)) / 255)  # 5 to 6.5 C: white
     assert isinstance(norm, mcolors.BoundaryNorm)
+
+
+def test_olr_clear_sky_cutoff_is_about_240_k():
+    """Maps hide OLR above the flux of a 240 K black body, so cold clear land
+    (winter, night) is not drawn as cloud."""
+    from modelatlasify.variables.precipitation import OLR_CLEAR
+
+    brightness_k = (OLR_CLEAR / 5.670374e-8) ** 0.25
+    assert 239.0 < brightness_k < 242.0
