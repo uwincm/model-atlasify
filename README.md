@@ -573,11 +573,14 @@ in a box around the domain's outer edge plus 1° on every side.
   (e.g. at initialization) is skipped as a failed sanity check.
 - `olr_precipitation` is a map-only product (`olr_precipitation.png`, a STAC
   `visual` asset; no GeoTIFF). It draws `olr` in reversed greyscale spread
-  over 80–300 W m-2, so cold cloud tops are white and 240 W m-2 is dark grey
-  rather than black. OLR above 240 W m-2 (mostly clear sky) is drawn
-  transparent, so the satellite imagery underneath shows through (see
-  `--basemap`; it has its own coastlines and borders, so Natural Earth's are
-  not drawn). The `precipitation_interval` product of the same
+  over 80–300 W m-2, so cold cloud tops are white and 190 W m-2 is mid grey.
+  OLR above 190 W m-2 (the flux of a 240 K black body, about -33 C) is
+  drawn transparent, so the satellite imagery underneath shows through
+  wherever the emitting surface is warmer than that: clear sky, including
+  cold winter land at night (whose OLR is often 210–240 W m-2), and most
+  low cloud (see `--basemap`). The Natural Earth coastline is drawn in light
+  green on top of the OLR and precipitation, so the coast shows through
+  clouds. The `precipitation_interval` product of the same
   time and domain is drawn on top, in its usual colours. Each field has its own
   colour bar.
 - At the first output time there is no interval precipitation, so the map

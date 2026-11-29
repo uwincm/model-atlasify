@@ -324,6 +324,30 @@ def test_cli_basemap_choice(tmp_path, monkeypatch):
         maps.set_basemap(None)
 
 
+def test_cli_basemap_maps_draw_coastline_over_fields(tmp_path, monkeypatch):
+    """With imagery underneath, the coastline is drawn above the OLR and
+    precipitation (so it shows through clouds); without, the plain background's
+    Natural Earth geography is used instead."""
+    import modelatlasify.plotting.maps as maps
+
+    run = tmp_path / "run01"
+    write_wrfout(run, hourly(T0, 2), include=("U10", "V10", "RAINC", "RAINNC", "OLR"))
+    overlays, plain = [], []
+    monkeypatch.setattr(maps, "_add_basemap", lambda fig, ax, view, name, dpi: True)
+    monkeypatch.setattr(maps, "_add_coastline_overlay",
+                        lambda ax, extent_m: overlays.append(ax))
+    monkeypatch.setattr(maps, "_add_geography", lambda ax, extent_m: plain.append(ax))
+    try:
+        assert main([str(run), "-o", str(tmp_path / "a"), "--variables", "olr",
+                     "--no-validate", "-np", "1"]) == 0
+        n_overlay, n_plain = len(overlays), len(plain)
+        assert n_overlay > 0  # every olr_precipitation map
+        assert n_plain > 0  # precipitation_interval maps have no basemap
+        assert maps.BASEMAP_COASTLINE["zorder"] > 1.5  # above the OLR and precipitation layers
+    finally:
+        maps.set_basemap(None)
+
+
 def test_cli_rejects_unknown_basemap(wrf_run, tmp_path):
     with pytest.raises(SystemExit) as exc:
         main([str(wrf_run), "-o", str(tmp_path / "a"), "--basemap", "bing"])

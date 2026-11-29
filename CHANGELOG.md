@@ -3,6 +3,14 @@
 ## Unreleased
 
 ### Maps
+- OLR/precipitation maps draw OLR only up to 190 W m-2 (a 240 K black body;
+  was 240 W m-2, about 255 K), so cold clear land at night is no longer
+  drawn as grey cloud and the imagery underneath shows. A light green
+  coastline is drawn on top of the clouds and precipitation.
+- Fixed: satellite imagery under maps that cross the antimeridian (e.g. a
+  North Pacific domain) was misplaced (land drawn as sea, the Aleutians far
+  south) and too coarse. The two pieces of such a map in Web Mercator are
+  now fetched and placed separately.
 - 2 m temperature composites of each `--plot-sub-areas` area get their own
   colour range, by the same rule as the whole domain's (5 C shifts fitting
   the d01 points inside the area at the run's first time).
